@@ -3,6 +3,11 @@
  * AAC-LC uses the unit's libstagefright_soft_aacdec.so.
  * Opus uses the unit's libopus.so.
  * Any other pair returns -6735, the same value the stock stubs return.
+ *
+ * SPDX-License-Identifier: AGPL-3.0
+ * Adapted from leafiaaac.c in hmgapi-wireless-cp-aa (https://github.com/Open-HMG/hmgapi-wireless-cp-aa,
+ * wireless-carplay-aa/native/leafiaaac), by VysseCodes and contributors, AGPL-3.0.
+ * Modified for NEMESIS from 2026-11-07; see NOTICE.md and this repository's history.
  */
 #include <dlfcn.h>
 #include <pthread.h>
