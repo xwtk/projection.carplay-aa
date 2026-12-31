@@ -51,7 +51,8 @@ typedef struct {
 	/* 0 = one destination (finish flag). 1 = a stop remains after this one. */
 	int has_est;
 	int est_point;
-	/* destinations[0] has the charger field 2 with power > CHARGER_MIN_W. */
+	/* destinations[0] has the charger field 2 with power > CHARGER_MIN_W, or the first step's
+	 * road name is a charger label. */
 	int charger;
 	/* Distance attached to this step. Later steps are listed only when set. */
 	int step_has_dist;
@@ -320,6 +321,32 @@ static int prefix_eq(const uint8_t *s, unsigned n, const char *lit)
 	return 1;
 }
 
+/* An app other than Google Maps cannot send the charger field dest_is_charger reads. It can put
+ * "DC fast charger, 150 kW" in the first step's road name instead: Android Auto passes that on, but
+ * not a stop's name or address. Whole kW, 1 to 4 digits, above CHARGER_MIN_W. */
+static int text_is_charger(const uint8_t *s, unsigned n)
+{
+	unsigned i = 17, kw = 0; /* 17: the length of the prefix */
+
+	if (!prefix_eq(s, n, "dc fast charger, "))
+		return 0;
+	while (i < n && i < 21 && s[i] >= '0' && s[i] <= '9')
+		kw = kw * 10 + (s[i++] - '0');
+	return prefix_eq(s + i, n - i, " kw") && kw > CHARGER_MIN_W / 1000;
+}
+
+static int step_has_label(const uint8_t *p, const uint8_t *end)
+{
+	const uint8_t *road, *roade, *t, *te;
+	int found = 0;
+
+	if (pb_bytes(p, end, 2, &road, &roade, &found) != 0 || !found)
+		return 0;
+	if (pb_bytes(road, roade, 1, &t, &te, &found) != 0 || !found)
+		return 0;
+	return text_is_charger(t, (unsigned)(te - t));
+}
+
 static int parse_nav_distance(const uint8_t *p, const uint8_t *end,
 			      unsigned *meters, unsigned *units, int *shown_e3);
 static int explicit_distance(const uint8_t *p, const uint8_t *end,
@@ -372,7 +399,8 @@ static int parse_step(const uint8_t *p, const uint8_t *end, NavOut *o)
 			o->text_len = trim_text(sub, (unsigned)(sube - sub));
 		}
 	}
-	if (o->text_len == 0) {
+	/* The road stands in for a missing cue, but a charger label is not a road. */
+	if (o->text_len == 0 && !step_has_label(p, end)) {
 		found = 0;
 		if (pb_bytes(p, end, 2, &cue, &cuee, &found) < 0)
 			return -1;
@@ -800,14 +828,14 @@ static int count_dest(const uint8_t *p, const uint8_t *end, NavOut *o)
 
 	o->has_est = 0;
 	o->est_point = 0;
-	o->charger = 0;
 	for (;;) {
 		rc = pb_next_bytes(&cur, end, 2, &d, &de);
 		if (rc <= 0)
 			break;
 		if (n == 0) {
 			parse_destination(d, de, o);
-			o->charger = dest_is_charger(d, de);
+			if (dest_is_charger(d, de))
+				o->charger = 1;
 		}
 		n++;
 		if (n >= 8)
@@ -924,6 +952,7 @@ static int fill_steps(const uint8_t *p, const uint8_t *end, NavOut *o)
 			o->text = one.text;
 			o->text_len = one.text_len;
 			o->saw_steps = 1;
+			o->charger = step_has_label(step, stepe);
 			if (parse_lanes(step, stepe, o) < 0)
 				return -1;
 		} else if (one.has_turn && one.step_has_dist &&
@@ -1095,7 +1124,7 @@ static void emit_lanes(void *cb, turn_fn turn, str_init_fn init,
 }
 
 /* state: one word that outlives the call (the patcher gives the cave a zeroed word in the
- * library's writable segment). Bit 0 is "destinations[0] of the last 0x8006 is a DC charger". */
+ * library's writable segment). Bit 0 is "the next stop in the last 0x8006 is a DC charger". */
 int nav_bridge(void *endpoint, int type, const uint8_t *data, int len,
 	       turn_fn turn, dist_fn dist, str_init_fn init, str_fini_fn fini,
 	       volatile uint32_t *state)
@@ -1954,6 +1983,28 @@ int main(void)
 			{0, 0, 0, "a plain address does not"},
 			{2, 0, 0, "a text address at field 2 does not"},
 		};
+		static const struct {
+			const char *road;
+			int want;
+		} lv[] = {
+			{"DC fast charger, 150 kW", 1},
+			{"DC fast charger, 150 kW, 12 Oak Ave", 1},
+			{"DC fast charger, 51 kW", 1},
+			{"DC fast charger, 50 kW", 0},
+			{"DC fast charger, 7 kW", 0},
+			{"DC fast charger, 1000 kW", 1},
+			{"DC fast charger, 10000 kW", 0},
+			{"DC fast charger, 62.5 kW", 0},
+			{"DC fast charger, 150kW", 0},
+			{"DC fast charger, 150 mW", 0},
+			{"DC fast charger, 150 kV", 0},
+			{"DC fast charger, kW", 0},
+			{"DC fast charger, 150", 0},
+			{"DC fast charger, 150 k", 0},
+			{"DC fast charger, ", 0},
+			{"DC fast charger", 0},
+			{"Joe's DC fast charger, 150 kW", 0},
+		};
 		unsigned i;
 
 		for (i = 0; i < sizeof cv / sizeof cv[0]; i++) {
@@ -1973,6 +2024,53 @@ int main(void)
 			       "charger bit leaves the other bits alone");
 			expect(((g_trip_units >> 12) & 0xf) == 0 && (g_trip_units & 0xff) == 3,
 			       "est_point and unit unchanged");
+		}
+
+		/* the same from another app: a label as the first step's road name. A Google charger goes
+		 * first, so a rejected label is seen to clear the bit. */
+		for (i = 0; i < sizeof lv / sizeof lv[0]; i++) {
+			uint8_t st[256], ps[160];
+			int sn = state_dest(st, 1, 180000, "Charger");
+			int pn = pos_trip(ps);
+
+			reset();
+			call(MSG_STATE, st, sn);
+			sn = state_turn(st, 7, "Cramer Avenue", lv[i].road, 0, 0, 0, 0);
+			sn += state_dest(st + sn, 0, 0, "Home");
+			call(MSG_STATE, st, sn);
+			call(MSG_POSITION, ps, pn);
+			expect(g_trips == 1 && !!(g_trip_units & CHARGER_BIT) == lv[i].want, lv[i].road);
+			expect(strcmp(g_road, "Cramer Avenue") == 0, "the cluster keeps the street");
+		}
+		{
+			static const char label[] = "DC fast charger, 150 kW";
+			uint8_t st[512], ps[160];
+			int sn, pn = pos_trip(ps);
+
+			reset();
+			sn = state_turn(st, 7, 0, label, 0, 0, 0, 0);
+			call(MSG_STATE, st, sn);
+			call(MSG_POSITION, ps, pn);
+			expect(g_turns == 1 && g_road[0] == 0 && (g_trip_units & CHARGER_BIT),
+			       "a label with no cue counts but is not shown");
+			sn = state_turn(st, 7, "Cramer Avenue", "Cramer Ave", 0, 0, 0, 0);
+			call(MSG_STATE, st, sn);
+			call(MSG_POSITION, ps, pn);
+			expect(!(g_trip_units & CHARGER_BIT), "a real road clears a label");
+			sn = state_turn(st, 7, "Cramer Avenue", label, 0, 0, 0, 0);
+			sn += state_dest(st + sn, 1, 180000, "Charger");
+			call(MSG_STATE, st, sn);
+			call(MSG_POSITION, ps, pn);
+			expect(g_trip_units & CHARGER_BIT, "a label and a Google charger agree");
+			sn = state_turn(st, 7, "Cramer Avenue", 0, 0, 0, 0, 0);
+			sn += state_turn(st + sn, 7, "Walton Avenue", label, 0, 0, 0, 0);
+			call(MSG_STATE, st, sn);
+			call(MSG_POSITION, ps, pn);
+			expect(!(g_trip_units & CHARGER_BIT), "a label on a later step does not count");
+			sn = state_dest(st, 0, 0, label);
+			call(MSG_STATE, st, sn);
+			call(MSG_POSITION, ps, pn);
+			expect(!(g_trip_units & CHARGER_BIT), "a label as an address does not count");
 		}
 
 		/* position before any state: no bit */

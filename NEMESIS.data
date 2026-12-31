@@ -108,7 +108,7 @@ postuninstall=scripts/postun.sh
 ; - overrides for CEEV CAN 250818 (feature/epp-ewf).
 ; - Android Auto navigation bridge (native/livepatch/nav_bridge.c, applied by projection.turn-by-turn's recv kind): the trip call
 ;   (onNextTurnDistance, units 0x100) also carries 0x10000 while destinations[0] of the last NavigationState (0x8006) has Google Maps'
-;   charger field 2 with power above 50 kW; for projection.ev-routing. The bridge keeps that in one word of a new zero page of the
+;   charger field 2 with power above 50 kW, or the first step's road name is another app's charger label; for projection.ev-routing. The bridge keeps that in one word of a new zero page of the
 ;   receiver's writable segment. The tool in this package doesn't apply recv.
 ; Native sources: native/converter.c, native/livepatch/.
 ; Keep ConnectivitySSID/PSK equal to the external adapter's when projection_net selects it. The adapter's
