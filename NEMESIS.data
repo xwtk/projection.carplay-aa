@@ -4,14 +4,14 @@ id=projection.carplay-aa
 name=Wireless CarPlay and Improved Android Auto
 favicon=files/icon.png
 type=application
-package-version=1.0.31
+package-version=1.0.32
 short-desc="Wireless CarPlay and a steadier Android Auto."
 detailed-desc="Wireless CarPlay and Improved Android Auto:
 - Wireless CarPlay
 - Android Auto and CarPlay sessions that recover from drops and freezes
 - Custom Scaling, 70% to 130%
 Turn-by-turn on the cluster and HUD is its own package (projection.turn-by-turn)."
-changelog="Installs on firmware 250818"
+changelog="Plugging a phone in no longer disturbs a wireless session"
 os=any
 models=any
 ; enhanced.projection 3.x patches the same methods; a later enhanced.projection depends on this one instead
@@ -68,6 +68,17 @@ postuninstall=scripts/postun.sh
 ;   Accessory, requested the UI every second and closed after 15 s. SAME now also needs DipoService's screen to match.
 ; - Android Auto: a USB stick, keyboard, hub or other gadget no longer blocks the wireless session. Any USB device starts
 ;   the app's wired mode, and it stayed on when the app then found no phone. NemUsb takes it back; a phone on the cable keeps it.
+; - Android Auto: a phone plugged in while a session runs wireless is asked about first, also one the car does not know yet by its
+;   USB serial number. The app switched to that one at once, which ended the session, even for the wireless phone itself if its
+;   serial number over USB is not the one it gave over Bluetooth. NemUsb.ask brings up the app's own question for it. After a "no"
+;   the phone only charges on the cable, until it is switched on in the car's phone list. A device that does not answer the accessory
+;   protocol, like a network adapter, which the app takes for a phone too, is left alone while a session runs wireless.
+; - DiPO: an iPhone plugged in while its wireless session runs joins that session with its iAP2 link (e/b.nemCable). The app set up CarPlay
+;   for the cable instead: the car-wide status went back from active to connected, and as no second session came, it cut the USB port's
+;   power after 6 s and showed a connection error the next time. That check (DipoService.dp) now does nothing while a wireless session
+;   runs, also when the cable went in before the session was up. Route guidance, Now Playing and call state start again on the cable's
+;   link when the phone has given its Bluetooth address (e/b.nemNamed); another iPhone only charges. An iPhone plugged in without a
+;   wireless session, or again after it has ended, gets wired CarPlay as before.
 ; - Wireless CarPlay starts that stalled with Bluetooth or Wi-Fi up but no session (in-car sessions, 1.0.15):
 ;   - Bluetooth (Wlcp$Spp): for 2 min after the car comes on, a full manual connect or a CarPlay link drop, a CarPlay
 ;     phone with handsfree or media but no CarPlay link (SPP) gets the link opened (btcmSppConnect), twice per car-on
