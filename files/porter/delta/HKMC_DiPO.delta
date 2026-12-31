@@ -328,12 +328,17 @@ iput-boolean v0, p0, Lcom/daudio/app/dipo/e/b;->nemStopped:Z
 K b(Ljava/lang/Object;)V
 M a68293e05e99b7de 0 3
 H 74 78 72 80 a4a5ab14336a8ca2 0
-H 84 84 82 86 52d3c9a0681b7824 2
+H 84 84 82 86 52d3c9a0681b7824 7
+iget-boolean v1, p0, Lcom/daudio/app/dipo/e/b;->nemJoin:Z
+if-eqz v1, :cond_nem_setup
+invoke-virtual {p0}, Lcom/daudio/app/dipo/e/b;->nemNamed()V
+return-void
+:cond_nem_setup
 iget-boolean v1, p0, Lcom/daudio/app/dipo/e/b;->wlcpClient:Z
 if-nez v1, :cond_nem_wlid
 H 87 87 85 89 83e70f8ab56e6760 1
 :cond_nem_wlid
-A nemDisconnect()V 52
+A nemDisconnect()V 54
 .method public final nemDisconnect()V
     .registers 3
 
@@ -348,6 +353,8 @@ A nemDisconnect()V 52
     iput-boolean v0, p0, Lcom/daudio/app/dipo/e/b;->nemSess:Z
 
     iput-boolean v0, p0, Lcom/daudio/app/dipo/e/b;->nemWait:Z
+
+    iput-boolean v0, p0, Lcom/daudio/app/dipo/e/b;->nemAir:Z
 
     iget-object v0, p0, Lcom/daudio/app/dipo/e/b;->ah:Lcom/daudio/app/dipo/e/u;
 
@@ -719,6 +726,147 @@ A nemEv(Ljava/lang/String;)V 21
     :cond_ret
     return-void
 .end method
+A nemOver(Z)V 24
+.method public final nemOver(Z)V
+    .registers 3
+
+    # A session has started, over Wi-Fi (true) or over USB.
+    iput-boolean p1, p0, Lcom/daudio/app/dipo/e/b;->nemAir:Z
+
+    if-eqz p1, :cond_usb
+
+    invoke-virtual {p0}, Lcom/daudio/app/dipo/e/b;->nemNowPlaying()V
+
+    return-void
+
+    :cond_usb
+    iget-boolean v0, p0, Lcom/daudio/app/dipo/e/b;->nemJoin:Z
+
+    if-eqz v0, :cond_ret
+
+    iput-boolean p1, p0, Lcom/daudio/app/dipo/e/b;->nemJoin:Z
+
+    iput-boolean p1, p0, Lcom/daudio/app/dipo/e/b;->wlcpClient:Z
+
+    :cond_ret
+    return-void
+.end method
+A nemCable()Z 23
+.method public final nemCable()Z
+    .registers 3
+
+    # iAP2 is up over USB. During a wireless session (true) it joins that session, which runs on over Wi-Fi. Setting up
+    # CarPlay for the cable reset the running session's state, and when no second session came in 6 s the car cut the
+    # USB port's power, and the next time showed a connection error.
+    iget-boolean v0, p0, Lcom/daudio/app/dipo/e/b;->nemAir:Z
+
+    iput-boolean v0, p0, Lcom/daudio/app/dipo/e/b;->nemJoin:Z
+
+    iput-boolean v0, p0, Lcom/daudio/app/dipo/e/b;->wlcpClient:Z
+
+    if-eqz v0, :cond_ret
+
+    invoke-static {p0, v0}, Lcom/daudio/app/dipo/e/b;->a(Lcom/daudio/app/dipo/e/b;Z)Z
+
+    const-string v1, "iap2 usb: joins the wireless session"
+
+    invoke-static {v1}, Lcom/daudio/app/dipo/e/b;->nemEv(Ljava/lang/String;)V
+
+    :cond_ret
+    return v0
+.end method
+A nemNamed()V 59
+.method public final nemNamed()V
+    .registers 5
+
+    # The phone on the cable has given its Bluetooth address. The session's own phone gets route guidance, Now Playing
+    # and call state started on this link, its Bluetooth one is down meanwhile. Another phone only charges.
+    iget-object v0, p0, Lcom/daudio/app/dipo/e/b;->at:Lcom/daudio/app/dipo/service/DipoService;
+
+    if-eqz v0, :cond_ret
+
+    iget-object v1, p0, Lcom/daudio/app/dipo/e/b;->E:Lcom/daudio/app/dipo/i/e;
+
+    invoke-virtual {v1}, Lcom/daudio/app/dipo/i/e;->im()Ljava/lang/String;
+
+    move-result-object v1
+
+    if-eqz v1, :cond_other
+
+    iget-object v2, p0, Lcom/daudio/app/dipo/e/b;->aw:Ljava/lang/String;
+
+    invoke-virtual {v1, v2}, Ljava/lang/String;->equalsIgnoreCase(Ljava/lang/String;)Z
+
+    move-result v1
+
+    if-nez v1, :cond_own
+
+    :cond_other
+    const/4 v1, 0x0
+
+    iput-object v1, p0, Lcom/daudio/app/dipo/e/b;->aw:Ljava/lang/String;
+
+    const-string v1, "iap2 usb: not the session's phone"
+
+    invoke-static {v1}, Lcom/daudio/app/dipo/e/b;->nemEv(Ljava/lang/String;)V
+
+    return-void
+
+    :cond_own
+    invoke-virtual {v0}, Lcom/daudio/app/dipo/service/DipoService;->fM()Lcom/daudio/app/dipo/service/i;
+
+    move-result-object v0
+
+    if-eqz v0, :cond_np
+
+    invoke-virtual {v0}, Lcom/daudio/app/dipo/service/i;->getTurnByTurn()I
+
+    move-result v0
+
+    const/4 v1, 0x1
+
+    if-ne v0, v1, :cond_np
+
+    invoke-virtual {p0}, Lcom/daudio/app/dipo/e/b;->M()V
+
+    :cond_np
+    invoke-virtual {p0}, Lcom/daudio/app/dipo/e/b;->nemNowPlaying()V
+
+    :cond_ret
+    return-void
+.end method
+A nemGone(I)Z 27
+.method public final nemGone(I)Z
+    .registers 4
+
+    # An iAP2 link is down. True: it was the Bluetooth one, after the phone's cable had joined the session, so nothing
+    # has ended. A wireless session that loses its cable is still one.
+    const/4 v1, 0x0
+
+    iget-boolean v0, p0, Lcom/daudio/app/dipo/e/b;->nemJoin:Z
+
+    if-eqz v0, :cond_set
+
+    const/4 v0, 0x1
+
+    if-eq p1, v0, :cond_usb
+
+    return v0
+
+    :cond_usb
+    iput-boolean v1, p0, Lcom/daudio/app/dipo/e/b;->nemJoin:Z
+
+    iget-boolean v0, p0, Lcom/daudio/app/dipo/e/b;->nemAir:Z
+
+    :cond_set
+    iput-boolean v0, p0, Lcom/daudio/app/dipo/e/b;->wlcpClient:Z
+
+    return v1
+.end method
+F nemJoin:Z 1
+.field public volatile nemJoin:Z
+F nemAir:Z 1
+.field public volatile nemAir:Z
 F nemStopped:Z 1
 .field private volatile nemStopped:Z
 F nemSess:Z 1
@@ -738,7 +886,7 @@ E
 C Lcom/daudio/app/dipo/e/g;
 K connected(ILjava/lang/String;)V
 M 295de29efbe02efd 0 3
-H 12 13 10 15 cdf838a6034e71f9 15
+H 12 13 10 15 cdf838a6034e71f9 16
 const/4 v2, 0x5
 if-eq p1, v1, :np_cond_16
 if-ne p1, v2, :np_cond_99
@@ -750,8 +898,9 @@ const/4 v1, 0x1
 iput-boolean v1, v0, Lcom/daudio/app/dipo/e/b;->wlcpClient:Z
 goto :np_goto_24
 :np_cond_20
-const/4 v1, 0x0
-iput-boolean v1, v0, Lcom/daudio/app/dipo/e/b;->wlcpClient:Z
+invoke-virtual {v0}, Lcom/daudio/app/dipo/e/b;->nemCable()Z
+move-result v1
+if-nez v1, :np_cond_99
 const/4 v1, 0x1
 :np_goto_24
 H 40 40 38 42 59293d8d4210edd0 42
@@ -801,11 +950,14 @@ H 55 56 53 57 8e903dca2f40b480 1
 goto/16 9
 K disconnected(I)V
 M 4a5a9850615d1f3c 0 1
-H 12 12 10 14 5a95f269b0057b47 4
+H 12 12 10 14 5a95f269b0057b47 7
 iget-object v0, p0, Lcom/daudio/app/dipo/e/g;->mM:Lcom/daudio/app/dipo/e/a;
 iget-object v0, v0, Lcom/daudio/app/dipo/e/a;->Q:Lcom/daudio/app/dipo/e/b;
-const/4 v1, 0x0
-iput-boolean v1, v0, Lcom/daudio/app/dipo/e/b;->wlcpClient:Z
+invoke-virtual {v0, p1}, Lcom/daudio/app/dipo/e/b;->nemGone(I)Z
+move-result v1
+if-eqz v1, :nem_gone
+return-void
+:nem_gone
 E
 C Lcom/daudio/app/dipo/e/h;
 K onServiceConnected(Landroid/content/ComponentName;Landroid/os/IBinder;)V
@@ -838,22 +990,27 @@ invoke-virtual {v0}, Lcom/daudio/app/dipo/e/b;->nemKey()V
 :nem_nokey
 K onSessionFailed()V
 M 508bb984f29c0702 0 1
-H 1 1 0 3 c41cbb96895775d8 6
+H 1 1 0 3 c41cbb96895775d8 8
 iget-object v0, p0, Lcom/daudio/app/dipo/e/m;->Q:Lcom/daudio/app/dipo/e/b;
+const/4 v1, 0x0
+iput-boolean v1, v0, Lcom/daudio/app/dipo/e/b;->nemAir:Z
 invoke-static {v0}, Lcom/daudio/app/dipo/e/b;->m(Lcom/daudio/app/dipo/e/b;)Lcom/daudio/app/dipo/e/u;
 move-result-object v0
 if-eqz v0, :nem_nu
 invoke-virtual {v0}, Lcom/daudio/app/dipo/e/u;->sessEnd()V
 :nem_nu
 K onSessionFinalized(Lcom/daudio/app/dipo/telechips/CarPlayTransportType;)V
-M f5852189c7c96302 0 1
+M f5852189c7c96302 0 2
 H 63 64 61 66 750c56996b7888d2 3
 invoke-virtual {v0}, Lcom/daudio/app/dipo/e/u;->sessEnd()V
 iget-object v0, p0, Lcom/daudio/app/dipo/e/m;->Q:Lcom/daudio/app/dipo/e/b;
 invoke-virtual {v0}, Lcom/daudio/app/dipo/e/b;->nemEnded()V
+H 65 65 63 67 4f4e27343abb743d 2
+iget-object v0, p0, Lcom/daudio/app/dipo/e/m;->Q:Lcom/daudio/app/dipo/e/b;
+iput-boolean v3, v0, Lcom/daudio/app/dipo/e/b;->nemAir:Z
 K onSessionStarted(Lcom/daudio/app/dipo/telechips/CarPlayTransportType;)V
 M 0c1bdc6246f70d73 0 1
-H 26 26 24 28 242a1a1144a671fa 17
+H 26 26 24 28 242a1a1144a671fa 19
 iget-object v1, p0, Lcom/daudio/app/dipo/e/m;->Q:Lcom/daudio/app/dipo/e/b;
 invoke-static {v1}, Lcom/daudio/app/dipo/e/b;->m(Lcom/daudio/app/dipo/e/b;)Lcom/daudio/app/dipo/e/u;
 move-result-object v0
@@ -868,9 +1025,11 @@ const/4 v2, 0x1
 iput-boolean v2, v1, Lcom/daudio/app/dipo/e/b;->nemWait:Z
 :nem_nu
 sget-object v2, Lcom/daudio/app/dipo/telechips/CarPlayTransportType;->Wireless:Lcom/daudio/app/dipo/telechips/CarPlayTransportType;
+const/4 v0, 0x0
 if-ne p1, v2, :nem_np
-invoke-virtual {v1}, Lcom/daudio/app/dipo/e/b;->nemNowPlaying()V
+const/4 v0, 0x1
 :nem_np
+invoke-virtual {v1, v0}, Lcom/daudio/app/dipo/e/b;->nemOver(Z)V
 E
 C Lcom/daudio/app/dipo/e/u;
 A sessOn()V 9
@@ -1556,6 +1715,15 @@ A nemWlcpAddr()Ljava/lang/String; 9
 
     return-object v0
 .end method
+K dp()V
+M da4527fb839af73b 0 1
+H 1 1 0 3 cc3e6949856eda23 6
+iget-object v0, p0, Lcom/daudio/app/dipo/service/DipoService;->fH:Lcom/daudio/app/dipo/e/b;
+if-eqz v0, :nem_check
+iget-boolean v0, v0, Lcom/daudio/app/dipo/e/b;->nemAir:Z
+if-eqz v0, :nem_check
+return-void
+:nem_check
 K setDisplay(Landroid/view/SurfaceHolder;)V
 M 7aa83776eb989956 0 1
 H 17 17 15 19 1e14a6649ed8fb4f 1
@@ -1815,8 +1983,15 @@ H 49 49 47 51 6d4bd0df4eb636ad 1
 :np_goto_67
 K aG()V
 M b99a3ddc9d8be8e3 0 3
-H 5 5 3 7 591967b32e2c9301 13
+H 5 5 3 7 591967b32e2c9301 20
 iget-object v0, p0, Lcom/daudio/app/dipo/service/q;->R:Lcom/daudio/app/dipo/service/DipoService;
+invoke-static {v0}, Lcom/daudio/app/dipo/service/DipoService;->k(Lcom/daudio/app/dipo/service/DipoService;)Lcom/daudio/app/dipo/e/b;
+move-result-object v1
+if-eqz v1, :nem_setup
+iget-boolean v1, v1, Lcom/daudio/app/dipo/e/b;->nemJoin:Z
+if-eqz v1, :nem_setup
+return-void
+:nem_setup
 invoke-virtual {v0}, Lcom/daudio/app/dipo/service/DipoService;->fM()Lcom/daudio/app/dipo/service/i;
 move-result-object v1
 if-eqz v1, :nem_rg
@@ -2055,11 +2230,13 @@ R Lcom/daudio/app/dipo/e/b$Wd; gen:I
 R Lcom/daudio/app/dipo/e/b$Wd; post(I)V
 R Lcom/daudio/app/dipo/e/b; B()V
 R Lcom/daudio/app/dipo/e/b; C()V
+R Lcom/daudio/app/dipo/e/b; E:Lcom/daudio/app/dipo/i/e;
 R Lcom/daudio/app/dipo/e/b; K()Ljava/lang/String;
 R Lcom/daudio/app/dipo/e/b; LOG_TAG:Ljava/lang/String;
 R Lcom/daudio/app/dipo/e/b; M()V
 R Lcom/daudio/app/dipo/e/b; Y()Lcom/tcc/iap2/IIap2Service;
 R Lcom/daudio/app/dipo/e/b; a(Lcom/daudio/app/dipo/e/b;)Ljava/lang/String;
+R Lcom/daudio/app/dipo/e/b; a(Lcom/daudio/app/dipo/e/b;Z)Z
 R Lcom/daudio/app/dipo/e/b; ah:Lcom/daudio/app/dipo/e/u;
 R Lcom/daudio/app/dipo/e/b; al:Lcom/daudio/app/dipo/telechips/CarPlayService;
 R Lcom/daudio/app/dipo/e/b; at:Lcom/daudio/app/dipo/service/DipoService;
@@ -2069,15 +2246,21 @@ R Lcom/daudio/app/dipo/e/b; j(Lcom/daudio/app/dipo/e/b;)Lcom/daudio/app/dipo/ser
 R Lcom/daudio/app/dipo/e/b; m(Lcom/daudio/app/dipo/e/b;)Lcom/daudio/app/dipo/e/u;
 R Lcom/daudio/app/dipo/e/b; nemAa()Z
 R Lcom/daudio/app/dipo/e/b; nemAddrIfNone(Ljava/lang/String;)V
+R Lcom/daudio/app/dipo/e/b; nemAir:Z
+R Lcom/daudio/app/dipo/e/b; nemCable()Z
 R Lcom/daudio/app/dipo/e/b; nemDisconnect()V
 R Lcom/daudio/app/dipo/e/b; nemEnded()V
 R Lcom/daudio/app/dipo/e/b; nemEnsure()V
 R Lcom/daudio/app/dipo/e/b; nemEv(Ljava/lang/String;)V
 R Lcom/daudio/app/dipo/e/b; nemGen:I
 R Lcom/daudio/app/dipo/e/b; nemGo()V
+R Lcom/daudio/app/dipo/e/b; nemGone(I)Z
 R Lcom/daudio/app/dipo/e/b; nemIdle()V
+R Lcom/daudio/app/dipo/e/b; nemJoin:Z
 R Lcom/daudio/app/dipo/e/b; nemKey()V
+R Lcom/daudio/app/dipo/e/b; nemNamed()V
 R Lcom/daudio/app/dipo/e/b; nemNowPlaying()V
+R Lcom/daudio/app/dipo/e/b; nemOver(Z)V
 R Lcom/daudio/app/dipo/e/b; nemProfile()V
 R Lcom/daudio/app/dipo/e/b; nemReoffer(I)Z
 R Lcom/daudio/app/dipo/e/b; nemSess:Z
@@ -2157,6 +2340,7 @@ R Ljava/lang/Object; <init>()V
 R Ljava/lang/String; concat(Ljava/lang/String;)Ljava/lang/String;
 R Ljava/lang/String; contains(Ljava/lang/CharSequence;)Z
 R Ljava/lang/String; equals(Ljava/lang/Object;)Z
+R Ljava/lang/String; equalsIgnoreCase(Ljava/lang/String;)Z
 R Ljava/lang/String; isEmpty()Z
 R Ljava/lang/String; length()I
 R Ljava/lang/StringBuilder; <init>()V
