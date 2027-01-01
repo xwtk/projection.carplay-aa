@@ -65,7 +65,7 @@ postuninstall=scripts/postun.sh
 ;   knows no 6.x answers with its own newest and the session goes on with that. From 6.0 on the phone offers video apps while
 ;   parked. With it: no confirmation of each packet when the phone says it wants none, and no "unexpected message" answer to what
 ;   the library doesn't know, which can end a 6.x session. projection.turn-by-turn's recv kind raises the version in the same library
-;   to 1.7 and no further; either order works. A library the tool doesn't know is left as it is.
+;   to 1.6 and no further; either order works. A library the tool doesn't know is left as it is.
 ;   Log: "Starting link, car major=6 minor=2", "Phone reported version", "Media start: channel N, confirmations 0|1".
 ; - Audio (livepatch audio kind): the media list (PCM 44.1 kHz stereo) also offers PCM 48 kHz stereo on every transport,
 ;   so wired 48 kHz music is not resampled (#149). bin/livepatch: e0fc0b7 sources plus this change, NDK r21e.

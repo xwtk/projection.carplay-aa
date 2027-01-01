@@ -60,7 +60,7 @@ need the firmware corpus.
 The phone picks its features by the version the car asks for, and answers with its own newest if that is lower. The factory asks for 1.4. Two
 kinds change that in the same library, each for its own package, in either order:
 
-- `recv` (projection.turn-by-turn) needs 1.6 for the route messages. It raises the version to 1.7 and leaves a newer one alone.
+- `recv` (projection.turn-by-turn) needs 1.6 for the route messages. It raises an older version to that and leaves a newer one alone.
 - `aa` (projection.carplay-aa) asks for 6.2 whatever the two numbers in the code say, and adds what a 6.x session needs: no confirmation of
   each packet on a channel whose media start says the phone wants none (field 3 = 2; the log line `Media start: channel N, confirmations 0|1`
   shows it), and no answer to a message the library does not know. Its code takes the place of a debug routine nothing calls, so the file keeps

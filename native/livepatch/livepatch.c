@@ -1393,12 +1393,12 @@ static const uint8_t RECV_BRANCH_OLD[4] = {0x6f, 0xf0, 0xfc, 0x04}; /* mvn.w r4,
 static const uint8_t RECV_THUNK[4] = {0xa0, 0xf1, 0x10, 0x00};      /* sub.w r0, r0, #16 */
 
 /* The Android Auto version the car asks for, in sendVersionRequest: movs r7, #major; movs r6, #minor. recv needs 1.6 for
- * the route messages and asks for 1.7, the newest 1.x. Anything else there is another package's (a newer version, or its own
- * code): it stays. site is the second movs. 1 = raise it. */
+ * the route messages. Anything else there is another package's (a newer version, or its own code): it stays. site is the second
+ * movs. 1 = raise it. */
 static int recv_raises(const struct image *im, uint32_t site)
 {
     const uint8_t *p = im->b + site;
-    return p[-2] == 1 && p[-1] == 0x27 && p[1] == 0x26 && p[0] < 7;
+    return p[-2] == 1 && p[-1] == 0x27 && p[1] == 0x26 && p[0] < 6;
 }
 
 static uint32_t page_up(uint32_t n)
@@ -1680,7 +1680,7 @@ static int patch_recv(struct image *im, char *err, size_t errn)
     b[45] = 0;
     memcpy(b + sites[RB_BRANCH], branch, 4);
     if (recv_raises(im, sites[RB_VERREQ]))
-        b[sites[RB_VERREQ]] = 0x07;  /* movs r6,#4 -> #7 */
+        b[sites[RB_VERREQ]] = 0x06;  /* movs r6,#4 -> #6 */
     b[sites[RB_ISVALID]] = 0x03;     /* cmp r0,#2 -> #3 */
 
     /* program header table: 8 kept + 1 new LOAD */
@@ -1873,7 +1873,7 @@ static int scan_aa(struct image *im, struct aa_hit *h, char *err, size_t errn)
         memcpy(h->s[i].was, aa_def[i].was, sizeof h->s[i].was);
         memcpy(h->s[i].now, aa_def[i].now, sizeof h->s[i].now);
     }
-    /* the minor number: 4, or what recv made of it */
+    /* the minor number: 4, or a newer 1.x (recv's 6) */
     v = im->b[h->s[AA_REQ].at + 2];
     if (v > 4 && v <= 7)
         h->s[AA_REQ].was[2] = h->s[AA_REQ].now[2] = (uint8_t)v;

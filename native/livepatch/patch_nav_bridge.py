@@ -34,8 +34,7 @@ BRANCH_VMA = 0xB6818
 BRANCH_OLD = bytes.fromhex("6ff0fc04")
 # Android Auto sends NavigationState/NavigationCurrentPosition only to head
 # units that request GAL 1.6 or newer; older requests get 0x8004/0x8005.
-# Controller::sendVersionRequest: movs r6, #4 (the minor) -> #7, the newest 1.x.
-# livepatch.c leaves a newer version of another package's alone; this reference takes stock only.
+# Controller::sendVersionRequest: movs r6, #4 (the minor) -> #6.
 # NavigationStatus_NavigationStatusEnum_IsValid: cmp r0, #2 -> #3, so the
 # 1.6 REROUTING status reaches Java (which ignores it) instead of parsing as
 # UNAVAILABLE.
@@ -43,7 +42,7 @@ BRANCH_OLD = bytes.fromhex("6ff0fc04")
 THUNKS = (0xA71C8, 0xA7112)
 THUNK_SUB16 = bytes.fromhex("a0f11000")
 BYTE_EDITS = (
-    (0xB1A2E, bytes.fromhex("0426"), bytes.fromhex("0726")),
+    (0xB1A2E, bytes.fromhex("0426"), bytes.fromhex("0626")),
     (0x144EFA, bytes.fromhex("0228"), bytes.fromhex("0328")),
 )
 FINGERPRINT = (

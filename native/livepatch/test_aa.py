@@ -38,16 +38,13 @@ with tempfile.TemporaryDirectory() as td:
         minor = sites["request"] + 2
         aa, recv = apply(stock, "aa"), apply(stock, "recv")
         assert len(aa) == len(stock), (lib, "aa changed the size")
-        assert recv[minor] == 7 and aa[minor] == 4, (lib, "the minor number")
+        assert recv[minor] == 6 and aa[minor] == 4, (lib, "the minor number")
         assert apply(aa, "recv") == apply(recv, "aa"), (lib, "the order matters")
-        # the receiver patch up to Turn-by-Turn 1.4.9 made it 1.6
-        old = bytearray(recv)
-        old[minor] = 6
-        assert len(apply(bytes(old), "aa")) == len(recv), (lib, "on 1.6")
         # another package's newer version stays
-        new = bytearray(stock)
-        new[minor - 2], new[minor] = 6, 2
-        assert apply(bytes(new), "recv")[minor - 2:minor + 2] == bytes(new[minor - 2:minor + 2]), (lib, "lowered")
+        for major, low in ((1, 7), (6, 2)):
+            new = bytearray(stock)
+            new[minor - 2], new[minor] = major, low
+            assert apply(bytes(new), "recv")[minor - 2:minor + 2] == bytes(new[minor - 2:minor + 2]), (lib, "lowered")
         for name, at in sites.items():
             for data in (stock, aa):
                 bad = bytearray(data)
