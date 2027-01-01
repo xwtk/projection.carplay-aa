@@ -11,6 +11,8 @@ if [ "$rc" -ne 0 ]; then
     while read -r l; do [ -n "$l" ] && last=$l; done <<EOF
 $why
 EOF
+    # Android Auto works without 6.2, so a build it does not know is no reason to refuse the package.
+    [ "$kind" = aa ] && { echo "lp-lib: $in: Android Auto stays at its version${last:+: $last}"; exit 10; }
     echo "lp-lib: $in does not match the $kind pattern ($rc)${last:+: $last}"
     exit 1
 fi
