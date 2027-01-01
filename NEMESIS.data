@@ -4,14 +4,14 @@ id=projection.carplay-aa
 name=Wireless CarPlay and Improved Android Auto
 favicon=files/icon.png
 type=application
-package-version=1.0.31
+package-version=1.0.33
 short-desc="Wireless CarPlay and a steadier Android Auto."
 detailed-desc="Wireless CarPlay and Improved Android Auto:
 - Wireless CarPlay
 - Android Auto and CarPlay sessions that recover from drops and freezes
 - Custom Scaling, 70% to 130%
 Turn-by-turn on the cluster and HUD is its own package (projection.turn-by-turn)."
-changelog="Installs on firmware 250818"
+changelog="Android Auto 6.2 (video apps while parked on newer phones)"
 os=any
 models=any
 ; enhanced.projection 3.x patches the same methods; a later enhanced.projection depends on this one instead
@@ -61,6 +61,12 @@ postuninstall=scripts/postun.sh
 ;   Events log: "now playing: started", or "not started (iAP2 not ready)".
 ; - GPM: AaScale multiplies the wide video offer's density by the same percent when a video size is
 ;   offered (epp/AaScale). 100% leaves it alone. Wired and wireless Android Auto both use that offer.
+; - Android Auto asks the phone for version 6.2 (livepatch aa kind, libautoreceiver_infobank); the factory asks for 1.4. A phone that
+;   knows no 6.x answers with its own newest and the session goes on with that. From 6.0 on the phone offers video apps while
+;   parked. With it: no confirmation of each packet when the phone says it wants none, and no "unexpected message" answer to what
+;   the library doesn't know, which can end a 6.x session. projection.turn-by-turn's recv kind raises the version in the same library
+;   to 1.6 and no further; either order works. A library the tool doesn't know is left as it is.
+;   Log: "Starting link, car major=6 minor=2", "Phone reported version", "Media start: channel N, confirmations 0|1".
 ; - Audio (livepatch audio kind): the media list (PCM 44.1 kHz stereo) also offers PCM 48 kHz stereo on every transport,
 ;   so wired 48 kHz music is not resampled (#149). bin/livepatch: e0fc0b7 sources plus this change, NDK r21e.
 ; - DiPO: onModeChanged (e/m) skipped a mode equal to its last one even when DipoService still held another screen (a new
@@ -181,6 +187,13 @@ engine=exec
 tool=bin/lp-lib
 args=utils
 stop=com.daudio.app.dipo
+
+[patch.9]
+target=/system/lib/libautoreceiver_infobank.so
+engine=exec
+tool=bin/lp-lib
+args=aa
+stop=com.google.android.projection.sink
 
 [file.1]
 target=/system/lib/libCarPlayConverter.so

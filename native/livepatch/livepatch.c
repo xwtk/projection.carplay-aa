@@ -2,9 +2,9 @@
  * A file offset from the 260507 image is not an input. Zero matches or
  * more than one match leaves the destination unwritten.
  *
- *   livepatch check  <file> core|audio|utils|recv     0 stock, 10 already, 1 refuse
- *   livepatch apply  <src> <dst> core|audio|utils|recv
- *   livepatch locate <file> core|audio|utils|recv
+ *   livepatch check  <file> core|audio|utils|recv|aa  0 stock, 10 already, 1 refuse
+ *   livepatch apply  <src> <dst> core|audio|utils|recv|aa
+ *   livepatch locate <file> core|audio|utils|recv|aa
  *   livepatch test   <core> <audio> <utils>
  *   livepatch dexsig <odex>                      print the dex SHA-1 signature
  *   livepatch adddex <stock.apk> <dex.dz> <out.apk>
@@ -1392,6 +1392,15 @@ enum { RB_BRANCH, RB_TURN, RB_DIST, RB_INIT, RB_FINI, RB_VERREQ, RB_ISVALID };
 static const uint8_t RECV_BRANCH_OLD[4] = {0x6f, 0xf0, 0xfc, 0x04}; /* mvn.w r4, #252 */
 static const uint8_t RECV_THUNK[4] = {0xa0, 0xf1, 0x10, 0x00};      /* sub.w r0, r0, #16 */
 
+/* The Android Auto version the car asks for, in sendVersionRequest: movs r7, #major; movs r6, #minor. recv needs 1.6 for
+ * the route messages. Anything else there is another package's (a newer version, or its own code): it stays. site is the second
+ * movs. 1 = raise it. */
+static int recv_raises(const struct image *im, uint32_t site)
+{
+    const uint8_t *p = im->b + site;
+    return p[-2] == 1 && p[-1] == 0x27 && p[1] == 0x26 && p[0] < 6;
+}
+
 static uint32_t page_up(uint32_t n)
 {
     return (n + ELF_PAGE - 1) & ~(ELF_PAGE - 1);
@@ -1481,8 +1490,8 @@ static int fini_shape2(const struct image *im, uint32_t *at)
 /* Port of locate.locate minus the objdump cross-check: each site is pinned by the shortest
  * reference-unique window (n0 precomputed) that is also unique in the live library, with the
  * dynamic symbol table as a tie-break and INIT's string-append as a fallback.
- * shortcut: the disassembly compare locate.py also does is dropped. BRANCH/TURN/DIST/VERREQ/
- *   ISVALID are still pinned by recv_preconditions' stock bytes, but INIT and FINI rest on the
+ * shortcut: the disassembly compare locate.py also does is dropped. BRANCH/TURN/DIST/ISVALID
+ *   are still pinned by recv_preconditions' stock bytes, but INIT and FINI rest on the
  *   window + symbol alone: nav_selftest runs the cave on stub callbacks and dlopen runs no code,
  *   so neither checks the table targets. Port dis() if a new build ever moves INIT or FINI. */
 static int recv_locate(struct image *im, uint32_t out[NAV_N_SITES], char *err, size_t errn)
@@ -1492,6 +1501,14 @@ static int recv_locate(struct image *im, uint32_t out[NAV_N_SITES], char *err, s
         const struct nav_site *S = &nav_sites[s];
         uint32_t off = S->addr - S->start, hit = 0, fv, fsz;
         int have = 0, n;
+        if (s == RB_VERREQ) {   /* by name alone: another package may have changed the code around it */
+            if (sym_by_name(im, S->fn, &fv, &fsz) != 0 || (fv & ~1u) + off + 4 > im->n) {
+                snprintf(err, errn, "%s: not found", S->name);
+                return -1;
+            }
+            out[s] = (fv & ~1u) + off;
+            continue;
+        }
         for (n = S->n0; n <= NAV_WIN; n += 2) {
             uint32_t only;
             if (off + (uint32_t)n > S->len)
@@ -1530,7 +1547,7 @@ static int recv_locate(struct image *im, uint32_t out[NAV_N_SITES], char *err, s
 }
 
 /* The 8-header, two-identity-LOAD shape patch_nav_bridge requires, plus the exact stock bytes
- * at the five edited sites, so a located-but-wrong build is refused before anything is written. */
+ * at the edited sites, so a located-but-wrong build is refused before anything is written. */
 static int recv_preconditions(const struct image *im, const uint32_t sites[NAV_N_SITES],
                               char *err, size_t errn)
 {
@@ -1562,10 +1579,6 @@ static int recv_preconditions(const struct image *im, const uint32_t sites[NAV_N
     if (memcmp(im->b + sites[RB_TURN], RECV_THUNK, 4) != 0 ||
         memcmp(im->b + sites[RB_DIST], RECV_THUNK, 4) != 0) {
         snprintf(err, errn, "callback thunk not sub.w r0,r0,#16");
-        return -1;
-    }
-    if (im->b[sites[RB_VERREQ]] != 0x04 || im->b[sites[RB_VERREQ] + 1] != 0x26) {
-        snprintf(err, errn, "VERREQ not movs r6,#4");
         return -1;
     }
     if (im->b[sites[RB_ISVALID]] != 0x02 || im->b[sites[RB_ISVALID] + 1] != 0x28) {
@@ -1666,7 +1679,8 @@ static int patch_recv(struct image *im, char *err, size_t errn)
     b[44] = 9;                   /* e_phnum lo */
     b[45] = 0;
     memcpy(b + sites[RB_BRANCH], branch, 4);
-    b[sites[RB_VERREQ]] = 0x06;      /* movs r6,#4 -> #6 */
+    if (recv_raises(im, sites[RB_VERREQ]))
+        b[sites[RB_VERREQ]] = 0x06;  /* movs r6,#4 -> #6 */
     b[sites[RB_ISVALID]] = 0x03;     /* cmp r0,#2 -> #3 */
 
     /* program header table: 8 kept + 1 new LOAD */
@@ -1714,6 +1728,204 @@ static int patch_recv(struct image *im, char *err, size_t errn)
         if (rc < 0)
             fprintf(stderr, "livepatch: recv cave self-test skipped (%d)\n", rc);
     }
+    return ST_STOCK;
+}
+
+/* ---------- aa (libautoreceiver_infobank: Android Auto 6.2) ---------- */
+
+/* The phone goes by the version the car asks for (video apps while parked from 6.0 on). It answers with its own newest, and
+ * one that knows no 6.x goes on with that. The library needs three things changed for it:
+ * - sendVersionRequest asks for 6.2, whatever its two numbers say: they stay as they are, for recv to find and raise.
+ * - a media start (0x8001) can say the phone wants no confirmation of each packet: field 3 = 2, on every sound start from 5.1 and
+ *   every picture start from 6.0. The routine below notes it per channel, in a spare byte, and ackFrames goes by it; without the
+ *   mark confirmations go out as before.
+ * - a message the library does not know (newer phones send some, 0x8014 often) stays unanswered instead of being refused with
+ *   0x00ff, which can end the session.
+ * The routines take the place of PCMToWave::write_prelim_header, a debug aid nothing calls. The file keeps its size and layout,
+ * and this and recv go in either order, also an older package's recv. */
+enum { AA_REQ, AA_LOG, AA_START, AA_ACK, AA_UNKNOWN, AA_CAVE, AA_SITES };
+
+struct aa_hit {
+    struct {
+        uint32_t at;
+        uint8_t was[16], now[16];
+    } s[AA_SITES];
+    struct asmbuf cave;
+};
+
+static const struct {
+    const char *name, *fn;
+    uint32_t size, off;  /* the function's size; the site in it */
+    int n;               /* bytes compared */
+    uint8_t was[16], now[16];
+} aa_def[AA_SITES] = {
+    /* movs r7,#1; movs r6,#4; mov r1,r4; movs r2,#6; strb r5,[r0]; strb r7,[r0,#1] -> bl ask (filled in);
+     * strb r5,[r0,#2]; strb r7,[r0,#3]: the type, then the major number */
+    {"request", "_ZN10Controller18sendVersionRequestEv", 0x54, 0x10, 16,
+     {0x01, 0x27, 0x04, 0x26, 0x21, 0x46, 0x06, 0x22, 0x05, 0x70, 0x47, 0x70, 0x85, 0x70, 0xc7, 0x70},
+     {0x01, 0x27, 0x04, 0x26, 0x21, 0x46, 0x06, 0x22, 0, 0, 0, 0, 0x85, 0x70, 0xc7, 0x70}},
+    /* str r7,[sp]; str r6,[sp,#4]; movs r0,#3; mov r1,r6 -> movs r1,#4: the log's priority */
+    {"log", "_ZN10Controller18sendVersionRequestEv", 0x54, 0x34, 8,
+     {0x00, 0x97, 0x01, 0x96, 0x03, 0x20, 0x31, 0x46},
+     {0x00, 0x97, 0x01, 0x96, 0x03, 0x20, 0x04, 0x21}},
+    /* add r0,sp,#0x14; mov r1,r5; mov r2,r4; bl ParseFromArray -> start (both filled in); cmp r0,#0 */
+    {"start", "_ZN13MediaSinkBase12routeMessageEhtRK10shared_ptrI8IoBufferE", 0x30c, 0xb8, 12,
+     {0x05, 0xa8, 0x29, 0x46, 0x22, 0x46, 0, 0, 0, 0, 0x00, 0x28},
+     {0x05, 0xa8, 0x29, 0x46, 0x22, 0x46, 0, 0, 0, 0, 0x00, 0x28}},
+    /* ldrb r0,[r4,#4]; ldr r2,[sp] -> bl wanted (filled in); ldr r3,[sp,#8]; ldr r6,[sp,#12] */
+    {"ack", "_ZN13MediaSinkBase9ackFramesEij", 0x90, 0x40, 8,
+     {0x20, 0x79, 0x00, 0x9a, 0x02, 0x9b, 0x03, 0x9e},
+     {0, 0, 0, 0, 0x02, 0x9b, 0x03, 0x9e}},
+    /* cmn.w r0,#0xfd; bne -> b past the reply; mov r0,r4; mov r1,r5 */
+    {"unknown", "_ZN13MessageRouter12routeMessageEhRK10shared_ptrI8IoBufferE", 0x5c, 0x3e, 10,
+     {0x10, 0xf1, 0xfd, 0x0f, 0x0a, 0xd1, 0x20, 0x46, 0x29, 0x46},
+     {0x10, 0xf1, 0xfd, 0x0f, 0x0a, 0xe0, 0x20, 0x46, 0x29, 0x46}},
+    /* the unused function's start; the routines are compared whole */
+    {"cave", "_ZN9PCMToWave19write_prelim_headerEP7__sFILEii", 0x128, 0, 16,
+     {0x2d, 0xe9, 0xf0, 0x41, 0x03, 0xfb, 0x02, 0xf6, 0x45, 0x68, 0x08, 0x24, 0x6e, 0x43, 0x05, 0xfb}, {0}},
+};
+
+enum { AAL_NEXT = 1, AAL_SKIP, AAL_MARK, AAL_NOTE, AAL_OUT };
+
+struct aa_entries {
+    uint32_t wanted, ask;
+};
+
+/* start: runs in place of ParseFromArray(r0 the message, r1 the bytes, r2 how many) for a media start, r7 the log tag, r10 the
+ * channel: reads field 3, notes at channel+6 whether confirmations are wanted, says it in the log, goes on to ParseFromArray.
+ * wanted: ackFrames' two instructions, with "open" (channel+4) only when they are.
+ * ask: the two stores of the message's type (r0 the message, r5 zero), then 6 and 2 in the numbers' registers. */
+static int aa_cave(struct asmbuf *a, uint32_t base, uint32_t parse, uint32_t log, struct aa_entries *e)
+{
+    static const char text[] = "Media start: channel %u, confirmations %u";
+    uint32_t adr, at;
+    size_t i;
+    ab_init(a, base);
+    if (ab_hw(a, 0xb537) ||                                     /* push {r0,r1,r2,r4,r5,lr} */
+        ab_hw(a, 0x2501) || ab_hw(a, 0x188c) ||                 /* movs r5,#1; adds r4,r1,r2: the end */
+        ab_label(a, AAL_NEXT) ||
+        ab_hw(a, 0x42a1) || ab_bcond(a, 2, AAL_NOTE) ||         /* cmp r1,r4; bhs note */
+        ab_hw(a, 0x7808) || ab_hw(a, 0x3101) ||                 /* ldrb r0,[r1]; adds r1,#1 */
+        ab_hw(a, 0x2818) || ab_bcond(a, 0, AAL_MARK) ||         /* cmp r0,#0x18 (field 3, a number); beq mark */
+        ab_hw(a, 0x0743) || ab_bcond(a, 1, AAL_NOTE) ||         /* lsls r3,r0,#29; bne note: not a number, so past field 3 */
+        ab_label(a, AAL_SKIP) ||
+        ab_hw(a, 0x42a1) || ab_bcond(a, 2, AAL_NOTE) ||         /* cmp r1,r4; bhs note */
+        ab_hw(a, 0x7808) || ab_hw(a, 0x3101) ||                 /* ldrb r0,[r1]; adds r1,#1 */
+        ab_hw(a, 0x09c3) || ab_bcond(a, 1, AAL_SKIP) ||         /* lsrs r3,r0,#7; bne skip: the number goes on */
+        ab_bcond(a, 0, AAL_NEXT) ||                             /* beq next */
+        ab_label(a, AAL_MARK) ||
+        ab_hw(a, 0x42a1) || ab_bcond(a, 2, AAL_NOTE) ||         /* cmp r1,r4; bhs note */
+        ab_hw(a, 0x7808) ||                                     /* ldrb r0,[r1] */
+        ab_hw(a, 0x2802) || ab_bcond(a, 1, AAL_NOTE) ||         /* cmp r0,#2; bne note */
+        ab_hw(a, 0x2500) ||                                     /* movs r5,#0 */
+        ab_label(a, AAL_NOTE) ||
+        ab_hw(a, 0xf88a) || ab_hw(a, 0x5006) ||                 /* strb.w r5,[r10,#6] */
+        ab_hw(a, 0xf89a) || ab_hw(a, 0x0005) ||                 /* ldrb.w r0,[r10,#5]: its number */
+        ab_hw(a, 0xb082) ||                                     /* sub sp,#8 */
+        ab_hw(a, 0x9000) || ab_hw(a, 0x9501) ||                 /* str r0,[sp]; str r5,[sp,#4] */
+        ab_hw(a, 0x2003) || ab_hw(a, 0x2104) || ab_hw(a, 0x463a)) /* movs r0,#3; movs r1,#4; mov r2,r7 */
+        return -1;
+    adr = a->len;
+    if (ab_hw(a, 0) || ab_bw(a, log, 2) ||                      /* adr r3,text; blx the log call */
+        ab_hw(a, 0xb002) ||                                     /* add sp,#8 */
+        ab_hw(a, 0xe8bd) || ab_hw(a, 0x4037) ||                 /* pop.w {r0,r1,r2,r4,r5,lr} */
+        ab_bw(a, parse, 0))                                     /* b.w ParseFromArray, which returns to the caller */
+        return -1;
+    e->wanted = ab_here(a);
+    if (ab_hw(a, 0x79a0) ||                                     /* ldrb r0,[r4,#6] */
+        ab_hw(a, 0x2800) || ab_bcond(a, 0, AAL_OUT) ||          /* cmp r0,#0; beq out */
+        ab_hw(a, 0x7920) ||                                     /* ldrb r0,[r4,#4] */
+        ab_label(a, AAL_OUT) ||
+        ab_hw(a, 0x9a00) || ab_hw(a, 0x4770))                   /* out: ldr r2,[sp]; bx lr */
+        return -1;
+    e->ask = ab_here(a);
+    if (ab_hw(a, 0x7005) || ab_hw(a, 0x7047) ||                 /* strb r5,[r0]; strb r7,[r0,#1] */
+        ab_hw(a, 0x2706) || ab_hw(a, 0x2602) || ab_hw(a, 0x4770) || /* movs r7,#6; movs r6,#2; bx lr */
+        ab_finish(a))
+        return -1;
+    at = (ab_here(a) - ((base + adr + 4) & ~3u)) >> 2;
+    if (at > 255)
+        return -1;
+    put16(a->b + adr, (uint16_t)(0xa300 | at));
+    for (i = 0; i < sizeof text; i++)
+        if (ab_byte(a, (uint8_t)text[i]))
+            return -1;
+    return 0;
+}
+
+/* Every site by its function's exported name, size and bytes. All stock or all ours; anything else is refused. */
+static int scan_aa(struct image *im, struct aa_hit *h, char *err, size_t errn)
+{
+    struct load L0;
+    struct aa_entries e;
+    uint32_t v, size, parse, log, ctor, at;
+    int i, was = 0, now = 0;
+    if (parse_elf(im) != 0 || nth_load(im, 0, &L0) != 0 || L0.off != 0 || L0.va != 0) {
+        snprintf(err, errn, "not an ARM ELF, or not identity-mapped");
+        return ST_REFUSE;
+    }
+    for (i = 0; i < AA_SITES; i++) {
+        if (sym_by_name(im, aa_def[i].fn, &v, &size) != 0 || size != aa_def[i].size || (v & ~1u) + size > im->n) {
+            snprintf(err, errn, "%s: function not found, or of another size", aa_def[i].name);
+            return ST_REFUSE;
+        }
+        h->s[i].at = (v & ~1u) + aa_def[i].off;
+        memcpy(h->s[i].was, aa_def[i].was, sizeof h->s[i].was);
+        memcpy(h->s[i].now, aa_def[i].now, sizeof h->s[i].now);
+    }
+    /* the minor number: 4, or a newer 1.x (recv's 6) */
+    v = im->b[h->s[AA_REQ].at + 2];
+    if (v > 4 && v <= 7)
+        h->s[AA_REQ].was[2] = h->s[AA_REQ].now[2] = (uint8_t)v;
+    /* in front of the site: the log call, then Start's constructor. The function keeps its channel in r10 (mov r10,r0). */
+    at = h->s[AA_START].at;
+    if (sym_by_name(im, "_ZN6google8protobuf11MessageLite14ParseFromArrayEPKvi", &parse, &size) != 0 ||
+        sym_by_name(im, "_ZN5StartC2Ev", &ctor, &size) != 0 ||
+        r16(im->b + at - aa_def[AA_START].off + 0x12) != 0x4682 ||
+        dec_bl(at - 10, r16(im->b + at - 10), r16(im->b + at - 8), 2, &log) != 0 ||
+        dec_bl(at - 4, r16(im->b + at - 4), r16(im->b + at - 2), 1, &v) != 0 || v != (ctor & ~1u)) {
+        snprintf(err, errn, "start: not the code expected");
+        return ST_REFUSE;
+    }
+    parse &= ~1u;
+    if (aa_cave(&h->cave, h->s[AA_CAVE].at, parse, log, &e) != 0 || h->cave.len > aa_def[AA_CAVE].size ||
+        enc_wide(at + 6, parse, 1, h->s[AA_START].was + 6) != 0 ||
+        enc_wide(at + 6, h->s[AA_CAVE].at, 1, h->s[AA_START].now + 6) != 0 ||
+        enc_wide(h->s[AA_REQ].at + 8, e.ask, 1, h->s[AA_REQ].now + 8) != 0 ||
+        enc_wide(h->s[AA_ACK].at, e.wanted, 1, h->s[AA_ACK].now) != 0) {
+        snprintf(err, errn, "cave: does not fit");
+        return ST_REFUSE;
+    }
+    for (i = 0; i < AA_SITES; i++) {
+        const uint8_t *p = im->b + h->s[i].at;
+        if (memcmp(p, h->s[i].was, (size_t)aa_def[i].n) == 0) {
+            was++;
+        } else if (i == AA_CAVE ? memcmp(p, h->cave.b, h->cave.len) == 0 :
+                                  memcmp(p, h->s[i].now, (size_t)aa_def[i].n) == 0) {
+            now++;
+        } else {
+            snprintf(err, errn, "%s: not the code expected at %#x", aa_def[i].name, h->s[i].at);
+            return ST_REFUSE;
+        }
+    }
+    if (now == AA_SITES)
+        return ST_ALREADY;
+    if (was != AA_SITES) {
+        snprintf(err, errn, "only partly patched");
+        return ST_REFUSE;
+    }
+    return ST_STOCK;
+}
+
+static int patch_aa(struct image *im, char *err, size_t errn)
+{
+    struct aa_hit h;
+    int i, st = scan_aa(im, &h, err, errn);
+    if (st != ST_STOCK)
+        return st;
+    for (i = 0; i < AA_CAVE; i++)
+        memcpy(im->b + h.s[i].at, h.s[i].now, (size_t)aa_def[i].n);
+    memcpy(im->b + h.s[AA_CAVE].at, h.cave.b, h.cave.len);
     return ST_STOCK;
 }
 
@@ -1912,6 +2124,17 @@ static int do_check(const char *path, const char *kind, int locate)
             for (i = 0; i < NAV_N_SITES; i++)
                 printf("recv %s 0x%x\n", nav_sites[i].name, sites[i]);
         }
+    } else if (strcmp(kind, "aa") == 0) {
+        struct aa_hit h;
+        char err[96] = "";
+        st = scan_aa(&im, &h, err, sizeof err);
+        if (st == ST_REFUSE && err[0])
+            fprintf(stderr, "livepatch: aa %s\n", err);
+        if (locate && st == ST_STOCK) {
+            int i;
+            for (i = 0; i < AA_SITES; i++)
+                printf("aa %s 0x%x\n", aa_def[i].name, h.s[i].at);
+        }
     } else {
         fprintf(stderr, "livepatch: kind %s\n", kind);
         st = ST_REFUSE;
@@ -1937,13 +2160,18 @@ static int do_apply(const char *src, const char *dst, const char *kind)
         st = patch_recv(&im, err, sizeof err);
         if (st == ST_REFUSE && err[0])
             fprintf(stderr, "livepatch: recv %s\n", err);
+    } else if (strcmp(kind, "aa") == 0) {
+        char err[96] = "";
+        st = patch_aa(&im, err, sizeof err);
+        if (st == ST_REFUSE && err[0])
+            fprintf(stderr, "livepatch: aa %s\n", err);
     } else
         st = ST_REFUSE;
     if (st == ST_STOCK) {
         if (wr_file(dst, im.b, im.n) != 0) {
             fprintf(stderr, "livepatch: cannot write %s\n", dst);
             st = ST_REFUSE;
-        } else if (strcmp(kind, "recv") == 0 && recv_loadtest(src, dst) != 0) {
+        } else if ((strcmp(kind, "recv") == 0 || strcmp(kind, "aa") == 0) && recv_loadtest(src, dst) != 0) {
             remove(dst);
             st = ST_REFUSE;
         }
@@ -2125,8 +2353,8 @@ int main(int argc, char **argv)
         return do_dexsig(argv[2]);
     if (argc == 5 && strcmp(argv[1], "adddex") == 0)
         return do_adddex(argv[2], argv[3], argv[4]);
-    fprintf(stderr, "usage: livepatch check|locate <file> core|audio|utils|recv\n"
-                    "       livepatch apply <src> <dst> core|audio|utils|recv\n"
+    fprintf(stderr, "usage: livepatch check|locate <file> core|audio|utils|recv|aa\n"
+                    "       livepatch apply <src> <dst> core|audio|utils|recv|aa\n"
                     "       livepatch test <core> <audio> <utils>\n"
                     "       livepatch dexsig <odex>\n"
                     "       livepatch adddex <stock.apk> <dex.dz> <out.apk>\n");
