@@ -858,7 +858,7 @@ N Lcom/daudio/app/phoneprojection/wireless/service/NemKey; com/daudio/app/phonep
     return v0
 .end method
 
-N Lcom/daudio/app/phoneprojection/wireless/service/NemNet; com/daudio/app/phoneprojection/wireless/service/NemNet.smali 109
+N Lcom/daudio/app/phoneprojection/wireless/service/NemNet; com/daudio/app/phoneprojection/wireless/service/NemNet.smali 115
 .class final Lcom/daudio/app/phoneprojection/wireless/service/NemNet;
 .super Landroid/content/BroadcastReceiver;
 
@@ -947,6 +947,12 @@ N Lcom/daudio/app/phoneprojection/wireless/service/NemNet; com/daudio/app/phonep
     if-ne v4, p1, :cond_ret
 
     invoke-virtual {v3}, Landroid/phoneprojection/WLDeviceInfo;->getWLDOnOff()Z
+
+    move-result v4
+
+    if-eqz v4, :cond_ret
+
+    invoke-virtual {v3}, Landroid/phoneprojection/WLDeviceInfo;->getWLDAutoConnection()Z
 
     move-result v4
 
@@ -1463,6 +1469,7 @@ R Landroid/os/SystemClock; elapsedRealtime()J
 R Landroid/os/SystemProperties; get(Ljava/lang/String;)Ljava/lang/String;
 R Landroid/phoneprojection/PPManager; getAAConnectedBTAddress()Ljava/lang/String;
 R Landroid/phoneprojection/PPManager; getCPConnectedBTAddress()Ljava/lang/String;
+R Landroid/phoneprojection/WLDeviceInfo; getWLDAutoConnection()Z
 R Landroid/phoneprojection/WLDeviceInfo; getWLDOnOff()Z
 R Landroid/phoneprojection/WLDeviceInfo; getWLDType()I
 R Landroid/phoneprojection/WLDeviceInfo; getWLDevBtAddr()Ljava/lang/String;

@@ -500,10 +500,10 @@ KICK="am broadcast -a com.nemesis.projection.ADAPTER"
 told() { cat "$W/tell.log" 2>/dev/null; }
 cat > "$W/bin/route" << 'END'
 #!/bin/sh
-# the adapter's interface number, or nothing while it has no address
+# the adapter's interface number and its network (192.168.43.0 as the kernel writes it), or nothing while it has no address
 printf 'Iface\tDestination\tGateway\nrmnet0\t00000000\t0100000A\n' > "$EXTNET_ROUTES"
 [ -n "$1" ] || exit 0
-printf 'tether\t002BA8C0\t00000000\n' >> "$EXTNET_ROUTES"
+printf 'tether\t%s\t00000000\n' "${2:-002BA8C0}" >> "$EXTNET_ROUTES"
 echo "$1" > "$EXTNET_IFDIR/tether/ifindex"
 END
 # the service itself for a few checks; each "sleep" runs the next step of the plan
@@ -571,6 +571,31 @@ $ON
 $KICK
 -- 1
 -- 2" ]'
+
+reset
+mkdir "$EXTNET_IFDIR/tether"
+route 7 0000FEA9
+serve 'route 7 00040808' 'route 7 000020AC' 'route 7 00001FAC' 'route 7 0000000A'
+check "only a private address counts: not 169.254, 8.8.4 or 172.32, but 172.31, and then no second time for 10" '[ "$(told)" = "$OFF
+app extsync
+$ON
+-- 0
+-- 1
+-- 2
+$KICK
+-- 3
+-- 4" ]'
+
+reset
+mkdir "$EXTNET_IFDIR/tether"
+route 7 0000000A
+serve :
+check "  a 10 network counts at once" '[ "$(told)" = "$OFF
+app extsync
+$ON
+$KICK
+-- 0
+-- 1" ]'
 
 reset
 mkdir "$EXTNET_IFDIR/tether"

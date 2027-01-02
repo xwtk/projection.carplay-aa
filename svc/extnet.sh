@@ -88,15 +88,17 @@ restore_native() { # put the built-in AP's credentials back after external proje
 }
 
 tell() { # $1 = the adapter's interface while its credentials are in, or nothing. Only a change costs a process.
-    local n rest id=
+    local n net rest id=
     # Android Auto and the phone app look at wlan0; this points them at the adapter (epp.ExtNet)
     [ "$1" = "$TOLD" ] || setprop nemesis.projection.net "$1" || return 0
     TOLD=$1
     [ -n "$1" ] || { READY=; return 0; }
-    # With an address it has a route, and a phone that is already connected can start: say so once.
-    # Unplugged and back, it is a new interface.
-    while read -r n rest; do
-        [ "$n" = "$1" ] && read -r id < "$IFD/$1/ifindex"
+    # With a private address (the only kind Android Auto takes) it has a route to that network, and a phone that is
+    # already connected can start: say so once. Unplugged and back, it is a new interface.
+    while read -r n net rest; do
+        case $n:$net in # low byte last: 192.168, 10, 172.16 to 31
+            "$1":*A8C0|"$1":*0A|"$1":*1?AC) read -r id < "$IFD/$1/ifindex" ;;
+        esac
     done 2>/dev/null < "$ROUTES"
     [ "$id" = "$READY" ] && return 0
     READY=$id
