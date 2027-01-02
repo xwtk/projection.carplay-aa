@@ -4,14 +4,14 @@ id=projection.carplay-aa
 name=Wireless CarPlay and Improved Android Auto
 favicon=files/icon.png
 type=application
-package-version=1.0.31
+package-version=1.0.35
 short-desc="Wireless CarPlay and a steadier Android Auto."
 detailed-desc="Wireless CarPlay and Improved Android Auto:
 - Wireless CarPlay
 - Android Auto and CarPlay sessions that recover from drops and freezes
 - Custom Scaling, 70% to 130%
 Turn-by-turn on the cluster and HUD is its own package (projection.turn-by-turn)."
-changelog="Installs on firmware 250818"
+changelog="Wireless CarPlay returns after a sign-up screen or SOS call"
 os=any
 models=any
 ; enhanced.projection 3.x patches the same methods; a later enhanced.projection depends on this one instead
@@ -80,6 +80,10 @@ postuninstall=scripts/postun.sh
 ;   - DiPO + Bluetooth: a wireless session that ends while iAP2 and the CarPlay link stay up is offered again
 ;     (e/b.nemEnded, e/b$Re, com.nemesis.carplay.REOFFER, Wlcp.reoffer): restarts iAP2 3 s later unless a session came
 ;     back, twice per link, never after the HU, the AA button, a profile switch or car off ended it, or during USB.
+;   - DiPO: the Bluelink sign-up screen and an emergency call stop CarPlay. When they end, the factory switches USB off and on,
+;     which brings back only an iPhone on the cable. A wireless one is now offered CarPlay again at that moment, by the same
+;     REOFFER and its limits (DipoService.nemSignal, e/b.nemResume). Stopping for them is unchanged (hmg_nemesis#384).
+;     Events log: "pause over: offering CarPlay again".
 ;   - Bluetooth: 3 s after a USB iAP2 session ends, the same checks as above offer iAP2 on the wireless component again
 ;     (Wlcp.usbDone, Wlcp$Usb), and the phone's Bluetooth bytes are not fed to Iap2Service while USB holds it (cleared
 ;     when Iap2Service goes away or the car comes on).
