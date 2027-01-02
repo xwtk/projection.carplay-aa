@@ -1,5 +1,6 @@
 """reconnect_test.py: when CarPlay's reconnect waits start (carplay-aa#43) and when they must not (hmg_nemesis#384),
-and what a lost second phone or a failed iAP2 link does to CarPlay (carplay-aa#48).
+what a lost second phone or a failed iAP2 link does to CarPlay (carplay-aa#48),
+and when CarPlay is offered again after the car's sign-up screen or an emergency call (hmg_nemesis#384).
 
 python3 -I native/tests/reconnect_test.py    runs the methods as they are in files/porter/delta, on a PC
 """
@@ -11,6 +12,7 @@ DELTA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../files/po
 BT = "Lcom/broadcom/bt/service/btcmservice/"
 W, FAIL, SVC = BT + "Wlcp;", BT + "Wlcp$Fail;", BT + "HfDeviceBTCMService;"
 B, U = "Lcom/daudio/app/dipo/e/b;", "Lcom/daudio/app/dipo/e/u;"
+DIPO = "Lcom/daudio/app/dipo/service/DipoService;"
 
 
 def methods(name, cls):
@@ -119,6 +121,28 @@ assert b["nemSess:Z"] and not b["nemWait:Z"] and not vm.count("post") and vm.cou
 # no session: as before
 b, vm = dipo(False)
 assert not b["nemSess:Z"] and b["nemWait:Z"] and vm.count("post") == 2, "new session"
+
+
+def signal(on, waits="gC:Z", link=1, wireless=1, sess=0, stopped=0):
+    """The pause signal goes on or off while CarPlay waits for its end (`waits`: the flag that says so, or None)."""
+    vm = VM({B: methods("HKMC_DiPO.delta", B), DIPO: methods("HKMC_DiPO.delta", DIPO)}, {B + "->nemEv(Ljava/lang/String;)V": None, B + "->C()V": None})
+    b = Obj({"wlcpClient:Z": wireless, "nemSess:Z": sess, "nemStopped:Z": stopped, "al:Lcom/daudio/app/dipo/telechips/CarPlayService;": Obj()})
+    svc = Obj({"hH:Z": link, "fH:" + B: b})
+    b["at:" + DIPO] = svc
+    if waits:
+        svc[waits] = 1
+    vm.call(DIPO + "->nemSignal(Z)V", [svc, on])
+    return vm.count("sendBroadcast"), vm.count("ct"), b["nemStopped:Z"]
+
+
+# (offered again, a session ended first, the "stopped" mark that would start CarPlay past the service)
+assert signal(0) == signal(0, waits="gF:Z") == (1, 0, 0), "the pause is over"
+assert signal(0, stopped=1) == (1, 0, 0), "the pause outlived the 40 s watchdog"
+assert signal(0, sess=1) == (1, 1, 0), "a session came up during the pause"
+assert signal(1)[0] == 0, "the pause begins"
+assert signal(0, waits=None)[0] == 0, "nothing waited, or the end was told twice"
+assert signal(0, link=0)[0] == 0, "no iAP2 link: the next connection starts CarPlay"
+assert signal(0, wireless=0)[0] == 0, "on the cable the factory's USB reset does it"
 
 
 def car(cp="AA", phones=0, session=0, **fields):

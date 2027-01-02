@@ -697,6 +697,47 @@ A nemReoffer(I)Z 28
 
     return v0
 .end method
+A nemResume()V 40
+.method public final nemResume()V
+    .registers 4
+
+    # the car's pause signal is over (DipoService.nemSignal): Bluetooth offers CarPlay to a wireless iPhone again
+    iget-boolean v0, p0, Lcom/daudio/app/dipo/e/b;->wlcpClient:Z
+
+    if-eqz v0, :cond_ret
+
+    iget-object v1, p0, Lcom/daudio/app/dipo/e/b;->at:Lcom/daudio/app/dipo/service/DipoService;
+
+    if-eqz v1, :cond_ret
+
+    # a session that came up meanwhile was never shown
+    iget-boolean v0, p0, Lcom/daudio/app/dipo/e/b;->nemSess:Z
+
+    if-eqz v0, :cond_offer
+
+    invoke-virtual {p0}, Lcom/daudio/app/dipo/e/b;->nemDisconnect()V
+
+    # off: DipoService starts CarPlay at the new connection, so that the next emergency call can stop it
+    :cond_offer
+    const/4 v0, 0x0
+
+    iput-boolean v0, p0, Lcom/daudio/app/dipo/e/b;->nemStopped:Z
+
+    const-string v0, "pause over: offering CarPlay again"
+
+    invoke-static {v0}, Lcom/daudio/app/dipo/e/b;->nemEv(Ljava/lang/String;)V
+
+    new-instance v0, Landroid/content/Intent;
+
+    const-string v2, "com.nemesis.carplay.REOFFER"
+
+    invoke-direct {v0, v2}, Landroid/content/Intent;-><init>(Ljava/lang/String;)V
+
+    invoke-virtual {v1, v0}, Landroid/content/ContextWrapper;->sendBroadcast(Landroid/content/Intent;)V
+
+    :cond_ret
+    return-void
+.end method
 A nemEv(Ljava/lang/String;)V 21
 .method public static nemEv(Ljava/lang/String;)V
     .registers 3
@@ -1573,6 +1614,41 @@ A nemEnsureAddr()V 12
     :epp_done
     return-void
 .end method
+K A(Lcom/daudio/app/dipo/service/DipoService;Z)V
+M 7db033884fda2227 0 1
+H 2 2 0 4 f3c674d70495f8fa 1
+invoke-virtual {p0, p1}, Lcom/daudio/app/dipo/service/DipoService;->nemSignal(Z)V
+A nemSignal(Z)V 30
+.method public final nemSignal(Z)V
+    .registers 3
+
+    # The car's pause signal (Bluelink sign-up screen, emergency call) has just gone on or off. When it goes off and CarPlay
+    # waited for that, the factory switches USB off and on next, which brings back only an iPhone on the cable.
+    # Without an iAP2 link the phone's next connection starts CarPlay by itself.
+    if-nez p1, :cond_ret
+
+    iget-boolean v0, p0, Lcom/daudio/app/dipo/service/DipoService;->gC:Z
+
+    if-nez v0, :cond_waited
+
+    iget-boolean v0, p0, Lcom/daudio/app/dipo/service/DipoService;->gF:Z
+
+    if-eqz v0, :cond_ret
+
+    :cond_waited
+    iget-boolean v0, p0, Lcom/daudio/app/dipo/service/DipoService;->hH:Z
+
+    if-eqz v0, :cond_ret
+
+    iget-object v0, p0, Lcom/daudio/app/dipo/service/DipoService;->fH:Lcom/daudio/app/dipo/e/b;
+
+    if-eqz v0, :cond_ret
+
+    invoke-virtual {v0}, Lcom/daudio/app/dipo/e/b;->nemResume()V
+
+    :cond_ret
+    return-void
+.end method
 E
 N Lcom/daudio/app/dipo/service/NemStart; com/daudio/app/dipo/service/NemStart.smali 103
 # Opens the CarPlay screen of a wireless session once the session is active (DipoService.er(), set by dipoActivated()
@@ -2080,6 +2156,7 @@ R Lcom/daudio/app/dipo/e/b; nemKey()V
 R Lcom/daudio/app/dipo/e/b; nemNowPlaying()V
 R Lcom/daudio/app/dipo/e/b; nemProfile()V
 R Lcom/daudio/app/dipo/e/b; nemReoffer(I)Z
+R Lcom/daudio/app/dipo/e/b; nemResume()V
 R Lcom/daudio/app/dipo/e/b; nemSess:Z
 R Lcom/daudio/app/dipo/e/b; nemSessOn()V
 R Lcom/daudio/app/dipo/e/b; nemStopped:Z
@@ -2109,12 +2186,16 @@ R Lcom/daudio/app/dipo/service/DipoService; fB()Z
 R Lcom/daudio/app/dipo/service/DipoService; fH:Lcom/daudio/app/dipo/e/b;
 R Lcom/daudio/app/dipo/service/DipoService; fM()Lcom/daudio/app/dipo/service/i;
 R Lcom/daudio/app/dipo/service/DipoService; fN()Landroid/phoneprojection/PPManager;
+R Lcom/daudio/app/dipo/service/DipoService; gC:Z
+R Lcom/daudio/app/dipo/service/DipoService; gF:Z
 R Lcom/daudio/app/dipo/service/DipoService; gi:Lcom/daudio/app/dipo/f/c;
+R Lcom/daudio/app/dipo/service/DipoService; hH:Z
 R Lcom/daudio/app/dipo/service/DipoService; in:Lcom/daudio/app/dipo/i/e;
 R Lcom/daudio/app/dipo/service/DipoService; k(Lcom/daudio/app/dipo/service/DipoService;)Lcom/daudio/app/dipo/e/b;
 R Lcom/daudio/app/dipo/service/DipoService; mDeviceName:Ljava/lang/String;
 R Lcom/daudio/app/dipo/service/DipoService; nemAddr()Ljava/lang/String;
 R Lcom/daudio/app/dipo/service/DipoService; nemEnsureAddr()V
+R Lcom/daudio/app/dipo/service/DipoService; nemSignal(Z)V
 R Lcom/daudio/app/dipo/service/DipoService; nemWlcpAddr()Ljava/lang/String;
 R Lcom/daudio/app/dipo/service/DipoService; nemWlcpShow()V
 R Lcom/daudio/app/dipo/service/DipoService; o()V
