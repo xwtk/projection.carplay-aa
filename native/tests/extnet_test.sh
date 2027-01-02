@@ -9,16 +9,21 @@ trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/bin"
 printf '#!/bin/sh\nexec md5sum "$@"\n' > "$W/bin/md5"
 printf '#!/bin/sh\necho "${BOOT-1}"\n' > "$W/bin/getprop"
-chmod +x "$W/bin/md5" "$W/bin/getprop"
+# what the apps are told (setprop, am) and when the credentials change, and every start of the three
+printf '#!/bin/sh\n[ -z "$FAKE_FAIL_PROP" ] || exit 1\necho "prop $1=$2" >> %s/tell.log\n' "$W" > "$W/bin/setprop"
+printf '#!/bin/sh\necho "am $*" >> %s/tell.log\n' "$W" > "$W/bin/am"
+chmod +x "$W/bin/md5" "$W/bin/getprop" "$W/bin/setprop" "$W/bin/am"
 export PATH=$W/bin:$PATH
 
 export EXTNET_ROOT=$W/root
 export EXTNET_IFDIR=$W/net
+export EXTNET_ROUTES=$W/routes
 export APP_PROCESS=$W/app_process
 export EXTNET_EWF=$W/nemap.jar
 mkdir -p "$EXTNET_ROOT/data/nemesis/epp/state" "$EXTNET_IFDIR"
 
 printf '#!/bin/sh\necho "$3 $4" >> %s/app.log\n[ "$3" = extsync ] && ! grep -qx "external-pending" "%s/root/data/nemesis/epp/state/projection_net" && { echo "pending marker missing"; exit 1; }\n[ -n "$FAKE_FAIL_NATIVE" ] && [ "$3" = native ] && { echo "native fail"; exit 1; }\n[ -n "$FAKE_FAIL" ] && { echo "boom"; exit 1; }\necho "projection network set"\nexit 0\n' "$W" "$W" > "$APP_PROCESS"
+sed -i "2i echo \"app \$3\" >> $W/tell.log" "$APP_PROCESS"
 chmod +x "$APP_PROCESS"
 : > "$EXTNET_EWF"
 
@@ -487,5 +492,140 @@ rmdir "$EXTNET_IFDIR/tether"
 check "status: an active marker with no interface is failed without exposing the SSID" '$SH "$ROOT/bin/extnet-status.sh" | grep -qx "bad Projection Network|External adapter failed: tether is absent; settings were left unchanged"'
 
 # Commands the unit lacks are caught by projection-tools' ci/pkgcheck.py (every head-unit script, in CI).
+
+# Android Auto: told that the adapter stands in for wlan0, only while its credentials are in
+ON="prop nemesis.projection.net=tether"
+OFF="prop nemesis.projection.net="
+KICK="am broadcast -a com.nemesis.projection.ADAPTER"
+told() { cat "$W/tell.log" 2>/dev/null; }
+cat > "$W/bin/route" << 'END'
+#!/bin/sh
+# the adapter's interface number, or nothing while it has no address
+printf 'Iface\tDestination\tGateway\nrmnet0\t00000000\t0100000A\n' > "$EXTNET_ROUTES"
+[ -n "$1" ] || exit 0
+printf 'tether\t002BA8C0\t00000000\n' >> "$EXTNET_ROUTES"
+echo "$1" > "$EXTNET_IFDIR/tether/ifindex"
+END
+# the service itself for a few checks; each "sleep" runs the next step of the plan
+mkdir "$W/plan"
+cat > "$W/plan/sleep" << 'END'
+#!/bin/bash
+n=$(cat "$W/plan/n"); echo $((n + 1)) > "$W/plan/n"
+echo "-- $n" >> "$W/tell.log"
+[ -f "$W/plan/$n" ] || { kill "$PPID"; exit 0; }
+. "$W/plan/$n"
+END
+chmod +x "$W/plan/sleep" "$W/bin/route"
+serve() { # one step per argument, run between two checks
+    local n=0 s
+    rm -f "$W"/plan/[0-9]* "$W/tell.log"
+    echo 0 > "$W/plan/n"
+    for s in "$@"; do echo "$s" > "$W/plan/$n"; n=$((n + 1)); done
+    W=$W PATH=$W/plan:$PATH $SH "$ROOT/svc/extnet.sh" > /dev/null 2>&1 || true
+}
+export SETTINGS APCONF
+
+reset
+mkdir "$EXTNET_IFDIR/wlan0"
+serve : : :
+check "Auto, built-in module: the property is cleared once, at the start, and nothing else runs" '[ "$(told)" = "$OFF
+-- 0
+-- 1
+-- 2
+-- 3" ]'
+
+reset
+mkdir "$EXTNET_IFDIR/wlan0"
+echo 'projection_net=2' > "$SETTINGS"
+route
+serve : :
+check "External picked with no adapter: Android Auto stays on wlan0" '! told | grep -q "$ON\|$KICK"'
+
+reset
+mkdir "$EXTNET_IFDIR/wlan0" "$EXTNET_IFDIR/tether"
+echo 'projection_net=2' > "$SETTINGS"
+route 7
+serve : 'echo projection_net=0 > "$SETTINGS"' 'echo projection_net=2 > "$SETTINGS"'
+check "External with both: told after the sync, once; back to wlan0 in Auto; told again in External" '[ "$(told)" = "$OFF
+app extsync
+$ON
+$KICK
+-- 0
+-- 1
+$OFF
+app native
+-- 2
+app extsync
+$ON
+$KICK
+-- 3" ]'
+
+reset
+mkdir "$EXTNET_IFDIR/tether"
+route
+serve 'route 7' :
+check "adapter without an address yet: the apps hear of it, the phone is asked once it has one" '[ "$(told)" = "$OFF
+app extsync
+$ON
+-- 0
+$KICK
+-- 1
+-- 2" ]'
+
+reset
+mkdir "$EXTNET_IFDIR/tether"
+route 7
+serve 'route 9' 'rm -r "$EXTNET_IFDIR/tether"; route' 'mkdir "$EXTNET_IFDIR/tether"; route 12'
+check "adapter plugged in again between two checks, then out, then in" '[ "$(told)" = "$OFF
+app extsync
+$ON
+$KICK
+-- 0
+$KICK
+-- 1
+$OFF
+app native
+-- 2
+app extsync
+$ON
+$KICK
+-- 3" ]'
+
+reset
+mkdir "$EXTNET_IFDIR/tether"
+route 7
+serve 'printf "connection=tether\nhotspot=MyHotspot\npassword=87654321\n" > "$APCONF"'
+check "new password: back to wlan0 while the credentials change, then told again" '[ "$(told)" = "$OFF
+app extsync
+$ON
+$KICK
+-- 0
+$OFF
+app extsync
+$ON
+$KICK
+-- 1" ]'
+
+reset
+mkdir "$EXTNET_IFDIR/tether"
+route 7
+FAKE_FAIL=1 serve :
+check "sync failure: Android Auto stays on wlan0" '[ "$(told)" = "$OFF
+app extsync
+-- 0
+app extsync
+-- 1" ]'
+
+reset
+mkdir "$EXTNET_IFDIR/tether"
+route 7
+rm -f "$W/tell.log"
+FAKE_FAIL_PROP=1 run
+check "the property cannot be set: no broadcast for it" '[ "$(told)" = "app extsync" ]'
+rm "$W/tell.log"
+mkdir "$EXTNET_IFDIR/wlan0"
+EPP_ROOT=$EPP $SH "$ROOT/scripts/preun.sh"
+check "preun.sh puts Android Auto back on wlan0, before its credentials" '[ "$(told)" = "$OFF
+app native" ]'
 
 [ $fail = 0 ] && echo "extnet_test: PASS" || { echo "extnet_test: FAIL"; exit 1; }

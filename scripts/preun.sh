@@ -1,6 +1,7 @@
 #!/system/bin/sh
 # NEMESIS stops the services before this hook and restarts them if normal removal fails.
 ST=${EPP_ROOT:-/data/nemesis/epp}/state
+setprop nemesis.projection.net "" # Android Auto back to wlan0 (svc/extnet.sh)
 marker=
 [ ! -f "$ST/projection_net" ] || IFS= read -r marker < "$ST/projection_net"
 applied=
