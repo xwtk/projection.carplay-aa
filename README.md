@@ -28,7 +28,9 @@ The second way, from the adapter package's root service:
 1. Name the interface `tether` while it is still down, for example `ip link set rtwlan0 name tether` before its first
    `up`. If the car already has a `tether` of its own, leave it alone and write no `external-ap`.
 2. Start a WPA2 hotspot on it and give the phone an address. Any subnet will do that the car does not use.
-   `wireless.projection` 2.0.10 or later opens the firewall for CarPlay on `tether`.
+   `wireless.projection` 2.0.10 or later opens the firewall for CarPlay and Android Auto on `tether`. For Android Auto use
+   channel 36 or 149, the two the car names to the phone, and run the hotspot on `tether` itself: the phone is given that
+   interface's MAC address as the hotspot's.
 3. When the hotspot is up, write `/data/nemesis/epp/external-ap`, root-owned, mode `0600`. If `/data/nemesis/epp` does not
    exist, no projection package is installed and there is nothing to write.
 4. Remove the file when the adapter is unplugged, the hotspot stops, the service starts after a reboot, and in your
@@ -55,8 +57,8 @@ needed after a change. An add-on's app code runs as uid `system` and cannot writ
 postinstall can. The service sets mode `600` again before it applies new credentials.
 
 To check it, look at `Projection Network` on Enhanced Phone Projection's Status tab, and in the log at the line with
-`transportType` when CarPlay starts: it must not say `Wired`. The naming rule is read from the stock library; `tether` has
-not been tried on a car yet.
+`transportType` when CarPlay starts: it must not say `Wired`. For Android Auto, `getprop nemesis.projection.net` says
+`tether` while it uses the adapter. The naming rule is read from the stock library; `tether` has not been tried on a car yet.
 
 ### How it works
 
@@ -70,6 +72,12 @@ and calls EWF's `NemAp extsync` (wireless.projection 2.0.10 or later, which also
 `ConnectivitySSID` and `ConnectivityPSK`, so iAP2 keeps using `WifiManager` and no extra iAP2 patch is needed. It
 also updates the projection entry in `softap.conf` when the vendor store keeps two networks there. Entry 0 (the
 owner's hotspot) is left alone.
+
+Android Auto looks for the car's hotspot on `wlan0` only. While the adapter's credentials are in, the service sets
+`nemesis.projection.net` to `tether`, and Android Auto and the phone app then use that interface (`native/adapter/ExtNet.java`).
+They go back to `wlan0` when the property is empty, or when `tether` is down or has no private address. When the adapter gets
+its address, the service sends the broadcast `com.nemesis.projection.ADAPTER` once, so an Android Auto phone that is already
+connected over Bluetooth starts without reconnecting. Cars that use their built-in Wi-Fi behave as before.
 
 With `External adapter` explicitly selected, a missing adapter or invalid adapter/EWF configuration records
 `external-unavailable adapter` or `external-unavailable config`; a local state-write or `NemAp extsync` failure

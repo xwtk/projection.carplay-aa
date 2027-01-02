@@ -16,6 +16,8 @@ done
 IFD=${EXTNET_IFDIR:-/sys/class/net}
 SOFTAP=$R/data/misc/wifi/softap.conf
 AP_FILE=$R/data/nemesis/epp/external-ap
+ROUTES=${EXTNET_ROUTES:-/proc/net/route}
+TOLD=?
 
 # one line as it is: mksh's echo would turn a backslash in a PSK into an escape
 putline() { print -r -- "$1"; }
@@ -85,9 +87,28 @@ restore_native() { # put the built-in AP's credentials back after external proje
     CLASSPATH=$EWF "$APP" /system/bin NemAp native >/dev/null 2>&1
 }
 
+tell() { # $1 = the adapter's interface while its credentials are in, or nothing. Only a change costs a process.
+    local n net rest id=
+    # Android Auto and the phone app look at wlan0; this points them at the adapter (epp.ExtNet)
+    [ "$1" = "$TOLD" ] || setprop nemesis.projection.net "$1" || return 0
+    TOLD=$1
+    [ -n "$1" ] || { READY=; return 0; }
+    # With a private address (the only kind Android Auto takes) it has a route to that network, and a phone that is
+    # already connected can start: say so once. Unplugged and back, it is a new interface.
+    while read -r n net rest; do
+        case $n:$net in # low byte last: 192.168, 10, 172.16 to 31
+            "$1":*A8C0|"$1":*0A|"$1":*1?AC) read -r id < "$IFD/$1/ifindex" ;;
+        esac
+    done 2>/dev/null < "$ROUTES"
+    [ "$id" = "$READY" ] && return 0
+    READY=$id
+    [ -z "$id" ] || am broadcast -a com.nemesis.projection.ADAPTER >/dev/null 2>&1
+}
+
 leave_external() { # drop the cache, then let the native path take over; retried while an adapter's credentials may be in
     # nothing cached, as on every check of a car using its built-in Wi-Fi: no rm (nor any other program)
     [ -e "$ST/projection_net" ] || [ -e "$ST/ext-ap.conf" ] || [ -e "$ST/softap.md5" ] || [ -e "$ST/ext-applied" ] || return 0
+    tell ""
     # never applied (External picked without an adapter): one try, as a marker left here stops EWF's own sync
     if restore_native || { [ ! -e "$ST/ext-applied" ] && [ ! -e "$ST/ext-ap.conf" ]; }; then
         rm -f "$ST/projection_net" "$ST/projection_net.tmp" "$ST/ext-ap.conf" "$ST/ext-ap.conf.tmp" "$ST/softap.md5" "$ST/ext-applied"
@@ -131,6 +152,7 @@ keep_failed() { # leave the credentials alone and say why; the next check tries 
 
 once() {
     local i f ssid psk cur new out hash rc
+    USE=
     mode
     iface "$M"; rc=$?
     [ "$rc" = 3 ] && return 0
@@ -159,7 +181,7 @@ psk=$psk"
     cur=$(cat "$ST/ext-ap.conf" 2>/dev/null)
     hash=$(sum "$SOFTAP")
     if [ "$cur" = "$new" ] && [ -f "$ST/softap.md5" ] && [ "$(cat "$ST/softap.md5" 2>/dev/null)" = "$hash" ]; then
-        write_marker "external $i $ssid" || external_failed sync
+        if write_marker "external $i $ssid"; then USE=$i; else external_failed sync; fi
         return 0
     fi
     chmod 600 "$f" || { external_failed config; say1 "cannot protect the external hotspot config"; return 0; }
@@ -171,10 +193,12 @@ psk=$psk"
     # ext-applied stays until a restore has worked, even if the helper was interrupted.
     putline 1 > "$ST/ext-applied" && write_marker "external-pending" || {
         rm -f "$ST/ext-ap.conf.tmp"; external_failed sync; return 0; }
+    tell ""
     if out=$(CLASSPATH=$EWF "$APP" /system/bin NemAp extsync "$ST/ext-ap.conf.tmp" 2>&1) \
             && mv "$ST/ext-ap.conf.tmp" "$ST/ext-ap.conf" \
             && sum "$SOFTAP" > "$ST/softap.md5" \
             && write_marker "external $i $ssid"; then
+        USE=$i
         [ -n "$out" ] && say1 "$out"
     else
         # in Auto too: a restore here would undo and redo the network every 10 s, and hide the failure from the status
@@ -183,8 +207,9 @@ psk=$psk"
     fi
 }
 
-if [ "$1" = once ]; then once; exit 0; fi
+if [ "$1" = once ]; then once; tell "$USE"; exit 0; fi
 while :; do
     once
+    tell "$USE"
     sleep 10
 done
